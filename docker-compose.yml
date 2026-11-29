@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:18
+    container_name: fastapi-postgres
+    environment:
+      POSTGRES_USER: appuser
+      POSTGRES_PASSWORD: appsecret
+      POSTGRES_DB: appdb
+    ports:
+      - "15432:5432"
+    volumes:
+      - pg18_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U appuser -d appdb -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pg18_data:
