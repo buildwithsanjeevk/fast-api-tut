@@ -1,18 +1,16 @@
-import os
-import logging
-
 from collections.abc import Generator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session, DeclarativeBase
 
-logger = logging.getLogger(__name__)
+from config import settings
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql+psycopg://appuser:appsecret@localhost:15432/appdb",
+DATABASE_URL = settings.resolved_database_url
+engine = create_engine(
+    DATABASE_URL,
+    echo=settings.sql_echo,
+    hide_parameters=True,
+    pool_pre_ping=True,
 )
-engine = create_engine(DATABASE_URL)
-logging.getLogger("sqlalchemy.engine").setLevel(logging.INFO)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 class Base(DeclarativeBase):

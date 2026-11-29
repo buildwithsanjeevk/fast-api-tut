@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: appsecret
       POSTGRES_DB: appdb
     ports:
-      - "15432:5432"
+      - "5432:5432"
     volumes:
       - pg18_data:/var/lib/postgresql
     healthcheck:

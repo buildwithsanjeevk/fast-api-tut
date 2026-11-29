@@ -1,10 +1,14 @@
-from fastapi import FastAPI, APIRouter
-from fastapi.middleware.cors import CORSMiddleware
-from database import Base, engine
-from routers import users
-import models
-from contextlib import asynccontextmanager
 import logging
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from config import settings
+from database import engine
+from routers import users
 
 logging.basicConfig(
     level=logging.INFO,
@@ -18,28 +22,43 @@ async def lifespan(app: FastAPI):
     database_url = engine.url.render_as_string(hide_password=True)
     try:
         with engine.connect() as connection:
-            connection.exec_driver_sql("SELECT 1")
+            connection.execute(text("SELECT 1"))
             logger.info("Database connected successfully: %s", database_url)
-        Base.metadata.create_all(bind=engine)
-        logger.info("Database tables are ready")
         yield
     except Exception:
-        logger.exception("Database connection or table initialization failed")
+        logger.exception("Application startup or shutdown failed")
         raise
 
-
-
-
 app = FastAPI(lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"]
-)
+if settings.cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
 
-api_router =APIRouter(prefix="/api")
+api_router = APIRouter(prefix="/api")
+
+
+@api_router.get("/health/live", include_in_schema=False)
+def liveness() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@api_router.get("/health/ready", include_in_schema=False)
+def readiness() -> dict[str, str]:
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except SQLAlchemyError as exc:
+        logger.exception("Readiness check failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unavailable",
+        ) from exc
+    return {"status": "ready"}
 
 @api_router.get("/index")
 def read_root() -> dict[str, str]:

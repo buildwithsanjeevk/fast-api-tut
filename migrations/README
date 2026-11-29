@@ -1,0 +1,11 @@
+Database schema changes are managed with Alembic.
+
+Create a new revision after changing the SQLAlchemy models:
+
+    uv run alembic revision --autogenerate -m "describe the schema change"
+
+Apply migrations explicitly before deploying the application:
+
+    uv run alembic upgrade head
+
+Do not run schema migrations automatically from application startup.
