@@ -1,8 +1,36 @@
 from fastapi import FastAPI, APIRouter
 from fastapi.middleware.cors import CORSMiddleware
+from database import Base, engine
 from routers import users
+import models
+from contextlib import asynccontextmanager
+import logging
 
-app = FastAPI()
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    database_url = engine.url.render_as_string(hide_password=True)
+    try:
+        with engine.connect() as connection:
+            connection.exec_driver_sql("SELECT 1")
+            logger.info("Database connected successfully: %s", database_url)
+        Base.metadata.create_all(bind=engine)
+        logger.info("Database tables are ready")
+        yield
+    except Exception:
+        logger.exception("Database connection or table initialization failed")
+        raise
+
+
+
+
+app = FastAPI(lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

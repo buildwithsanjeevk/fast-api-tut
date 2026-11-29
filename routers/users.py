@@ -1,80 +1,84 @@
-from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel
+from typing import Annotated
+from fastapi import APIRouter, Depends, HTTPException, status
+from pwdlib import PasswordHash
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
-router = APIRouter(prefix="/users", tags=["users"])
+from database import get_db
+from models import User, UserRole
+
+router = APIRouter(
+    prefix="/users",
+    tags=["users"],
+)
+
+password_hash = PasswordHash.recommended()
+DBSession = Annotated[Session, Depends(get_db)]
 
 class UserCreate(BaseModel):
-    username: str
-    email: str
-    password: str
+    model_config = ConfigDict(from_attributes=True)
 
-class UserOut(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    email: EmailStr
+    password: str = Field(..., min_length=8)
+    role: UserRole = UserRole.USER
+    is_active: bool = True
+
+class UserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     username: str
-    email: str
+    email: EmailStr
+    role: UserRole
+    is_active: bool
+    created_at: str
+    updated_at: str
 
-users_db: list[UserOut] = [
-    UserOut(id=1, username="john_doe", email="john.doe@example.com")
-]
+@router.post("/", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def create_user(user: UserCreate, db: DBSession):
+    existing_user = db.scalar(
+        select(User).where(
+            (User.username == user.username) | (User.email == user.email)
+        )
+    )
+    if existing_user is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, 
+            detail="Username or email already exists",
+        )
+    user = User(
+        username=user.username,
+        email=user.email,
+        password=password_hash.hash(user.password),
+        role=user.role,
+        is_active=user.is_active,
+    )
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, 
+            detail="Username or email already exists",
+        )
+    db.refresh(user)
+    return user
 
-@router.get("/", response_model=list[UserOut])
-def get_users() -> list[UserOut]:
-    """
-    Retrieve a list of all users.
+@router.get("/{user_id}", response_model=UserResponse)
+def get_user(user_id: int, db: DBSession):
+    user = db.scalar(select(User).where(User.id == user_id))
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, 
+            detail="User not found",
+        )
+    return user
 
-    Returns:
-        list: A list of UserOut objects representing the users.
-    """
-    return users_db
-
-@router.get("/{user_id}", response_model=UserOut)
-def get_user(user_id: int) -> UserOut:
-    """
-    Retrieve a user by their ID.
-
-    Args:
-        user_id (int): The ID of the user to retrieve.
-
-    Returns:
-        UserOut: The user object corresponding to the provided ID.
-
-    Raises:
-        HTTPException: If the user with the specified ID is not found.
-    """
-    for user in users_db:
-        if user.id == user_id:
-            return user
-    raise HTTPException(status_code=404, detail="User not found")
-
-@router.post("/", response_model=UserOut, status_code=status.HTTP_201_CREATED)
-def create_user(user:UserCreate) -> UserOut:
-    """
-    Create a new user.
-
-    Args:
-        user (UserCreate): The user data to create a new user.
-
-    Returns:
-        UserOut: The newly created user object.
-    """
-    new_user_id = len(users_db) + 1
-    new_user = UserOut(id=new_user_id, username=user.username, email=user.email)
-    users_db.append(new_user)
-    return new_user
-
-@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_user(user_id: int) -> None:
-    """
-    Delete a user by their ID.
-
-    Args:
-        user_id (int): The ID of the user to delete.
-
-    Raises:
-        HTTPException: If the user with the specified ID is not found.
-    """
-    for index, user in enumerate(users_db):
-        if user.id == user_id:
-            del users_db[index]
-            return
-    raise HTTPException(status_code=404, detail="User not found")
+@router.get("/", response_model=list[UserResponse])    
+def list_users(db: DBSession):
+    users = db.scalars(select(User)).all()
+    return users
